@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Web Truyện - Đăng nhập</title>
+  <style>
+    body{font-family:system-ui,Arial;margin:20px;max-width:720px}
+    input,button{padding:10px;margin:6px 0;width:100%}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .card{border:1px solid #ddd;border-radius:10px;padding:14px;margin-top:14px}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <h2>📚 Web Truyện (Demo)</h2>
+
+  <div class="card">
+    <h3>Đăng ký</h3>
+    <input id="su_email" placeholder="Email (vd: a@gmail.com)" />
+    <input id="su_pass" placeholder="Mật khẩu" type="password" />
+    <button onclick="signUp()">Tạo tài khoản</button>
+    <div id="su_msg"></div>
+  </div>
+
+  <div class="card">
+    <h3>Đăng nhập</h3>
+    <input id="li_email" placeholder="Email" />
+    <input id="li_pass" placeholder="Mật khẩu" type="password" />
+    <button onclick="login()">Đăng nhập</button>
+    <div id="li_msg"></div>
+  </div>
+
+  <div id="app" class="card hidden">
+    <h3>✅ Đăng nhập thành công</h3>
+    <p id="hello"></p>
+    <p>PRO: <b id="proFlag"></b></p>
+    <button onclick="logout()">Đăng xuất</button>
+  </div>
+
+<script>
+  const DB = "https://c2-premium-default-rtdb.firebaseio.com";
+
+  // biến email thành key an toàn cho Firebase path
+  function userKeyFromEmail(email){
+    return email.trim().toLowerCase()
+      .replaceAll('.', '_')
+      .replaceAll('@', '_at_')
+      .replaceAll('#','_')
+      .replaceAll('$','_')
+      .replaceAll('[','_')
+      .replaceAll(']','_')
+      .replaceAll('/','_');
+  }
+
+  async function sha256(text){
+    const enc = new TextEncoder().encode(text);
+    const hash = await crypto.subtle.digest("SHA-256", enc);
+    return Array.from(new Uint8Array(hash)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  }
+
+  async function dbGet(path){
+    const r = await fetch(`${DB}/${path}.json`);
+    return await r.json();
+  }
+  async function dbPut(path, data){
+    const r = await fetch(`${DB}/${path}.json`, {
+      method:"PUT",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify(data)
+    });
+    return await r.json();
+  }
+
+  async function signUp(){
+    const email = document.getElementById("su_email").value;
+    const pass  = document.getElementById("su_pass").value;
+    const msg   = document.getElementById("su_msg");
+    msg.textContent = "";
+
+    if(!email || !pass) return msg.textContent = "❌ Nhập đủ email + mật khẩu";
+
+    const key = userKeyFromEmail(email);
+    const exists = await dbGet(`users/${key}`);
+    if(exists) return msg.textContent = "❌ Tài khoản đã tồn tại";
+
+    const passHash = await sha256(pass);
+
+    // ✅ DÒNG NÀY sẽ tự tạo node /users nếu chưa có
+    await dbPut(`users/${key}`, {
+      email,
+      passHash,
+      pro: false,
+      isAdmin: false,
+      createdAt: Date.now()
+    });
+
+    msg.textContent = "✅ Đăng ký xong! Giờ đăng nhập thử đi.";
+  }
+
+  async function login(){
+    const email = document.getElementById("li_email").value;
+    const pass  = document.getElementById("li_pass").value;
+    const msg   = document.getElementById("li_msg");
+    msg.textContent = "";
+
+    if(!email || !pass) return msg.textContent = "❌ Nhập đủ email + mật khẩu";
+
+    const key = userKeyFromEmail(email);
+    const u = await dbGet(`users/${key}`);
+    if(!u) return msg.textContent = "❌ Không có tài khoản";
+
+    const passHash = await sha256(pass);
+    if(u.passHash !== passHash) return msg.textContent = "❌ Sai mật khẩu";
+
+    localStorage.setItem("userKey", key);
+    renderApp(u);
+    msg.textContent = "✅ OK!";
+  }
+
+  function logout(){
+    localStorage.removeItem("userKey");
+    document.getElementById("app").classList.add("hidden");
+  }
+
+  function renderApp(u){
+    document.getElementById("app").classList.remove("hidden");
+    document.getElementById("hello").textContent = `Xin chào: ${u.email}`;
+    document.getElementById("proFlag").textContent = u.pro ? "✅ Có" : "❌ Chưa";
+  }
+
+  // auto load session
+  (async function(){
+    const key = localStorage.getItem("userKey");
+    if(!key) return;
+    const u = await dbGet(`users/${key}`);
+    if(u) renderApp(u);
+  })();
+</script>
+</body>
+</html>
